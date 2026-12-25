@@ -60,6 +60,7 @@ main>.wrap{padding-block:28px 48px}
 .mood{background:var(--soft);border-radius:18px;padding:18px}
 .mood input,.mood textarea{background:var(--bg)}
 .reply{font-size:18px;line-height:1.5;white-space:pre-line}
+#gl{border:1px solid var(--line);border-radius:10px;margin-top:6px;max-height:300px;overflow:auto;overscroll-behavior:contain}#gl button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:8px 12px}#gl button[aria-selected=true],#gl button:hover{background:var(--soft)}#gl small{display:block;color:var(--mut);font-size:14px;font-weight:400}
 form.g{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}form.g .w{grid-column:1/-1}
 details{border-bottom:1px solid var(--line)}
 summary{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;padding:14px 0;cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}
@@ -129,7 +130,7 @@ async function connect(){try{const c=window.claude;if(!c?.use)return;const[d,u]=
  d.collection('data/users/'+me).onSnapshot(s=>{if(s.metadata.fromCache)return;const first=!col;if(first&&cloud==='local'&&S.uid===me&&db)return;
   const n={};s.docs.forEach(x=>n[x.id]=x.data());for(const i in S.dirty)if(S.items[i])n[i]=S.items[i];else delete n[i];
   const ch=canon(n)!==canon(S.items);S.items=n;S.uid=me;db=d;col=d.collection('data/users/'+me);cloud='cloud';keep();if(ch)soft();flush()},()=>{col=null;cloud='local'})}catch{}}
-const cfg=()=>({...DEF,...get('set')}),day=d=>({k:'day',skip:[],extra:0,...get('d-'+d)});
+const cfg=()=>({...DEF,...get('set')}),day=d=>({k:'day',skip:[],add:[],extra:0,...get('d-'+d)});
 const setDay=(d,o)=>put('d-'+d,{...day(d),...o});
 let tt;function act(msg,fn){journal={};fn();const j=journal;journal=null;render();toast(msg,()=>{for(const i in j)put(i,j[i]);render()})}
 function toast(m,undo){$('toast').innerHTML='<span></span>'+(undo?'<button>Geri al</button>':'');$('toast').firstChild.textContent=m;$('toast').hidden=false;if(undo)$('toast').lastChild.onclick=()=>{$('toast').hidden=true;undo()};clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,7000)}
@@ -143,10 +144,10 @@ function sched(d,lv,id){if(lv>=INT.length)return null;const end=add(examDay(),-1
  for(let x=n;x<=end;x=add(x,1))if((c[x]||0)<6)return x;return n}
 function plan(d){const T=topics(),pend=T.filter(t=>{const x=get(t.id);return !x||x.done===d}),left=diff(d,examDay()),c=day(d);
  const use=Math.max(1,left-(left>28?14:left>10?5:1)),q=Math.min(8,Math.ceil(pend.length/use)),n=(c.nobet?0:q)+c.extra,by={},tot={};
- T.forEach(t=>tot[t.s]=(tot[t.s]||0)+1);pend.forEach(t=>{if(!c.skip.includes(t.id))(by[t.s]=by[t.s]||[]).push(t)});
- const pick=[];let side=diff('2026-01-01',d)%2?'T':'K';
+ T.forEach(t=>tot[t.s]=(tot[t.s]||0)+1);pend.forEach(t=>{if(!c.skip.includes(t.id)&&!c.add.includes(t.id))(by[t.s]=by[t.s]||[]).push(t)});
+ const mine=c.add.map(i=>T.find(t=>t.id===i)).filter(Boolean).map(t=>{const x=get(t.id);return{...t,mine:1,old:!!x&&x.done!==d,ok:!!x&&(x.done===d||(x.rev&&x.last===d))}}),pick=[];let side=diff('2026-01-01',d)%2?'T':'K';
  while(pick.length<n){const f=x=>SUB.filter(s=>by[s.id]?.length&&(!x||s.side===x)).sort((a,b)=>b.q*by[b.id].length/tot[b.id]-a.q*by[a.id].length/tot[a.id])[0];const s=f(side)||f();if(!s)break;pick.push(by[s.id].shift());side=side==='T'?'K':'T'}
- return{pick,left,use,quota:q,pend:T.filter(t=>!get(t.id)).length,total:T.length}}
+ return{pick:mine.concat(pick.map(t=>({...t,ok:!!get(t.id)}))),left,use,quota:q,pend:T.filter(t=>!get(t.id)).length,total:T.length}}
 function reviews(d){const m=new Map(topics().map(t=>[t.id,t]));const o=[];for(const id in S.items){const x=S.items[id];if(x.k!=='topic'&&x.k!=='wrong')continue;const t=x.k==='topic'?m.get(id):{s:x.s,name:x.text};if(!t)continue;
  if(x.last===d&&x.lv>=0&&x.rev)o.push({id,...t,ok:1,w:x.k==='wrong'});else if(x.next&&x.next<=d)o.push({id,...t,next:x.next,w:x.k==='wrong'})}
  return o.sort((a,b)=>(a.ok||0)-(b.ok||0)||(a.next||'').localeCompare(b.next||''))}
@@ -220,14 +221,14 @@ function moodBox(){const x=day(today());if(wait)return`<div class="mood stack"><
  if(x.reply)return`<div class="mood stack"><p class="mut">${esc([MOOD[x.mood],x.feel].filter(Boolean).join('. '))}</p><p class="reply">${esc(x.reply)}</p>${x.care?'':`<div class="row"><button class="go" data-a="ten">10 dakika başla</button><button data-a="again">Yeniden yaz</button></div>`}${x.care?'<button data-a="again">Yeniden yaz</button>':''}</div>`;
  return`<div class="mood stack"><h2>Bugün nasılsın?</h2><div class="row chips">${Object.entries(MOOD).map(([k,v])=>`<button data-a="mood" data-i="${k}" aria-pressed="${mood===k}">${v}</button>`).join('')}</div><label>İstersen kısaca yaz<textarea id="feel" rows="2" maxlength="500"></textarea></label><div class="row sp"><button class="go" data-a="talk">Yanıt al</button></div>${window.claude?.use?'<p class="mut">Yanıtı Claude yazar. Bunun için yazdığın ve çalışma özetin Claude\'a gönderilir.</p>':''}</div>`}
 const V={
-bugun(){const d=today(),c=day(d),p=plan(d),R=reviews(d),w=R.filter(r=>!r.ok),cap=c.nobet?3:6,sh=more?w:w.slice(0,cap),G=all('task').filter(g=>g.done?g.done===d:g.date<=d);
- const left=p.pick.filter(t=>!get(t.id)).length;
+bugun(){const d=today(),c=day(d),p=plan(d),R=reviews(d).filter(r=>!c.add.includes(r.id)),w=R.filter(r=>!r.ok),cap=c.nobet?3:6,sh=more?w:w.slice(0,cap),G=all('task').filter(g=>g.done?g.done===d:g.date<=d);
+ const left=p.pick.filter(t=>!t.ok).length;
  return`<div class="cols"><div class="stack big"><div class="stack"><div class="row sp"><h2>Bugünün planı</h2><button data-a="nobet" aria-pressed="${!!c.nobet}">${c.nobet?'Nöbet günü: açık':'Bugün nöbetim var'}</button></div>
  ${c.nobet?'<p class="mut">Hedefin yarıya indi, yeni konu yok. Fırsat bulursan birkaç tekrar yeter.</p>':''}
- <ul>${p.pick.map(t=>{const o=get(t.id);return`<li class="li${o?' done':''}">${ck('topic',t.id,o,t.name+' bitti')}<div><strong>${esc(t.name)}</strong><small>${sname(t.s)}</small></div>${o?'':`<button data-a="play" data-i="${t.id}">Başla</button><button class="txt" data-a="swap" data-i="${t.id}">Değiştir</button>`}</li>`}).join('')}
+ <ul>${p.pick.map(t=>{const o=t.ok;return`<li class="li${o?' done':''}">${t.old?ck('redo',t.id,o,t.name+' yeniden çalışıldı'):ck('topic',t.id,o,t.name+' bitti')}<div><strong>${esc(t.name)}</strong><small>${sname(t.s)}${t.old?', yeniden':''}</small></div>${o?'':`<button data-a="play" data-i="${t.id}">Başla</button>${t.mine?`<button class="txt" data-a="drop" data-i="${t.id}">Çıkar</button>`:`<button class="txt" data-a="swap" data-i="${t.id}">Değiştir</button>`}`}</li>`}).join('')}
  ${G.map(g=>`<li class="li${g.done?' done':''}">${ck('task',g.id,g.done,g.text+' bitti')}<div><strong>${esc(g.text)}</strong><small>Kendi işin</small></div><button data-a="del" data-i="${g.id}">Sil</button></li>`).join('')}</ul>
  ${!left&&p.pend?`<div class="row"><button data-a="extra">${c.nobet?'Yine de bir konu ver':'Bir konu daha ver'}</button></div>`:''}
- <form class="row" data-f="task" style="flex-wrap:nowrap"><input id="gt" aria-label="Kendi işini ekle" placeholder="Kendi işini ekle" maxlength="200"><button>Ekle</button></form></div>
+ <form data-f="task"><input id="gt" role="combobox" aria-expanded="false" aria-controls="gl" aria-autocomplete="list" autocomplete="off" aria-label="Plana konu ekle" placeholder="Konu ara, seç, ekle" maxlength="200"><div id="gl" role="listbox" aria-label="Konular" hidden></div></form></div>
  <div class="stack"><h2>Tekrar zamanı gelenler</h2>${R.length?`<ul>${sh.concat(R.filter(r=>r.ok)).map(t=>`<li class="li${t.ok?' done':''}"><div><strong>${esc(t.name)}</strong><small>${sname(t.s)}${t.w?', yanlış defteri':''}</small></div>${t.ok?'':`<button data-a="hard" data-i="${t.id}">Zorlandım</button><button data-a="rev" data-i="${t.id}">Hatırladım</button>`}</li>`).join('')}</ul>${w.length>sh.length?`<button data-a="more">${w.length-sh.length} tekrar daha göster</button>`:''}`:'<p class="mut">Bugün tekrar yok. Bitirdiğin her konu 2, 7, 21 ve 45 gün arayla buraya kendiliğinden gelir.</p>'}</div></div>
  <div class="stack big">${moodBox()}${dayLog(d)}</div></div>`},
 konular(){const A=topics(),dn=A.filter(t=>get(t.id)).length;
@@ -275,18 +276,33 @@ nobet:()=>{const d=today();setDay(d,{nobet:!day(d).nobet});render()},extra:()=>{
 topic:i=>act(get(i)?'İşaret kaldırıldı':'Bitti. İlk tekrarı kendiliğinden gelecek',()=>get(i)?put(i,null):doneT(i)),
 bulk:i=>act(sname(i)+' tamamlandı',()=>topics().filter(t=>t.s===i&&!get(t.id)).forEach(t=>doneT(t.id,1))),
 swap:i=>{const d=today();setDay(d,{skip:[...day(d).skip,i]});render()},rev:i=>act('Tekrar tamam',()=>rev(i,1)),hard:i=>act('İki gün sonra yeniden gelecek',()=>rev(i,0)),
+pickt:i=>{const d=today(),t=topics().find(t=>t.id===i);$('gt').dataset.sent=1;act(t.name+' plana eklendi',()=>setDay(d,{add:[...day(d).add.filter(x=>x!==i),i],skip:day(d).skip.filter(x=>x!==i)}))},
+free:()=>{const t=$('gt').value.trim();$('gt').dataset.sent=1;act('Eklendi',()=>put('g-'+uid(),{k:'task',text:t,date:today(),done:''}))},
+drop:i=>act('Plandan çıkarıldı',()=>{const d=today();setDay(d,{add:day(d).add.filter(x=>x!==i),skip:[...day(d).skip,i]})}),
+redo:i=>{if(get(i).last===today()&&get(i).rev)return toast('Bugün tamamladın');act('Tekrar tamam',()=>rev(i,1))},
 task:i=>{const g=get(i);put(i,{...g,done:g.done?'':today()});render()},del:i=>act('Silindi',()=>{put(i,null);if(get('t-'+i))put('t-'+i,null)}),ledit:logEdit,
 src:(i,e)=>act('Güncellendi',()=>{const r=get(i);put(i,{...r,done:Math.min(r.total,Math.max(0,r.done+ +e.dataset.n))})}),
 day:i=>{sel=i;render()},mood:i=>{mood=mood===i?'':i;render()},talk,again:()=>{const d=today(),x=day(d);mood=x.mood||'';setDay(d,{reply:'',care:0});render({feel:x.feel||''})},
 copy:async()=>{try{await navigator.clipboard.writeText(JSON.stringify(S.items));toast('Yedek kopyalandı. Notlarına ya da kendine e-posta olarak yapıştır')}catch{$('bk').value=JSON.stringify(S.items);$('bk').select()}},
 restore:()=>{try{const o=JSON.parse($('bk').value);if(!o||Array.isArray(o)||typeof o!=='object'||!Object.values(o).length||!Object.entries(o).every(([i,v])=>/^[\w-]+$/.test(i)&&v&&/^(set|day|log|topic|ctopic|src|exam|wrong|task)$/.test(v.k)))throw 0;$('dlg').close();act('Yedek geri yüklendi',()=>{for(const i in o)put(i,o[i])})}catch{$('bk').setCustomValidity('Bu bir TUS koçum yedeği değil');$('bk').reportValidity();$('bk').oninput=e=>e.target.setCustomValidity('')}}};
 addEventListener('click',e=>{const b=e.target.closest?.('[data-a]');if(b)A[b.dataset.a](b.dataset.i,b)});
+// Plana konu ekleme: yazdıkça süzülen liste
+function suggest(){const v=$('gt').value.trim(),q=slug(v).split('-').filter(Boolean),d=today(),on=new Set(plan(d).pick.map(t=>t.id)),
+ L=topics().filter(t=>!on.has(t.id)).map(t=>{const n=slug(t.name),h=' '+(n+' '+slug(sname(t.s))).replace(/-/g,' ');return{...t,r:!q.length?1:q.every(w=>h.includes(' '+w))?(n.startsWith(q[0])?3:2):q.every(w=>h.includes(w))?1:0}}).filter(t=>t.r).sort((a,b)=>b.r-a.r);
+ $('gl').innerHTML=L.map((t,i)=>`<button type="button" role="option" tabindex="-1" id="go-${i}" data-a="pickt" data-i="${t.id}" aria-selected="false">${esc(t.name)}<small>${sname(t.s)}${get(t.id)?', bitti':''}</small></button>`).join('')+(v?`<button type="button" role="option" tabindex="-1" id="go-free" data-a="free" aria-selected="false">"${esc(v)}" olarak ekle<small>Listede olmayan kendi işin</small></button>`:'');
+ $('gl').hidden=false;$('gl').scrollTop=0;$('gt').setAttribute('aria-expanded','true');mark(v?0:-1)}
+function mark(n){const o=[...$('gl').children];o.forEach((b,i)=>b.setAttribute('aria-selected',i===n));if(o[n]){$('gt').setAttribute('aria-activedescendant',o[n].id);const g=$('gl'),b=o[n],y=b.offsetTop-g.offsetTop;if(y<g.scrollTop)g.scrollTop=y;else if(y+b.offsetHeight>g.scrollTop+g.clientHeight)g.scrollTop=y+b.offsetHeight-g.clientHeight}else $('gt').removeAttribute('aria-activedescendant')}
+const shut=()=>{if($('gl')&&!$('gl').hidden){$('gl').hidden=true;$('gt').setAttribute('aria-expanded','false')}};
+addEventListener('focusin',e=>{if(e.target.id==='gt')suggest();else if(!e.target.closest?.('#gl'))shut()});
+addEventListener('input',e=>{if(e.target.id==='gt')suggest()});
+addEventListener('click',e=>{if(e.target.id==='gt'){if($('gl').hidden)suggest()}else if(!e.target.closest?.('#gl'))shut()});
+addEventListener('keydown',e=>{if(e.target.id!=='gt')return;if(e.key==='Escape')return shut();if(e.key!=='ArrowDown'&&e.key!=='ArrowUp')return;e.preventDefault();if($('gl').hidden)suggest();const o=[...$('gl').children],i=o.findIndex(b=>b.getAttribute('aria-selected')==='true');mark(Math.max(0,Math.min(o.length-1,i+(e.key==='ArrowDown'?1:-1))))});
 addEventListener('toggle',e=>{if(e.target.dataset?.s)open[e.target.dataset.s]=e.target.open},true);
 addEventListener('change',e=>{const i=e.target.id,v=e.target.value;if(i==='tsub'){T.s=v;T.topic='';kt()}if(i==='twork'||i==='tbrk'){const n=Math.round(num(v,300))||(i==='twork'?50:10);T.len=0;put('set',{...cfg(),k:'set',[i==='twork'?'work':'brk']:n});e.target.value=n;kt();paint()}});
 const bad=(i,m)=>{$(i).focus();toast(m)};
 const F={
 log(f){const m=Math.round(num($('lh').value,24)*60+num($('lm').value,1440)),q=Math.round(num($('lq').value,5000)),n=$('ln').value.trim();if(!m&&!q&&!n)return bad('lh','Süre, soru ya da not gir');if(m>1440)return bad('lh','Bir gün 24 saat');return['Kaydedildi',()=>put('l-'+uid(),{k:'log',date:f.dataset.d,min:m,s:$('ls').value,q,note:n,at:Date.now()})]},
-task(){const t=$('gt').value.trim();return t?['Eklendi',()=>put('g-'+uid(),{k:'task',text:t,date:today(),done:''})]:bad('gt','Ne yapacağını yaz')},
+task(){const b=$('gl').querySelector('[aria-selected=true]');if(b)b.click();else $('gt').focus()},
 ct(f){const s=f.dataset.d,t=$('ct-'+s).value.trim();return t?['Konu eklendi',()=>put('ct-'+uid(),{k:'ctopic',s,name:t})]:bad('ct-'+s,'Konunun adını yaz')},
 srcadd(){const n=$('rn').value.trim(),t=Math.round(num($('rt').value));if(!n)return bad('rn','Kaynağın adını yaz');if(!t)return bad('rt','Toplam sayfa ya da soru sayısını gir');return['Kaynak eklendi',()=>put('r-'+uid(),{k:'src',name:n,total:t,done:Math.min(t,Math.round(num($('rd').value))),unit:$('ru').value,at:Date.now()})]},
 srcset(f){const i=f.dataset.d,v=$('sr-'+i).value.trim();return v?['Güncellendi',()=>put(i,{...get(i),done:Math.min(get(i).total,Math.round(num(v)))})]:bad('sr-'+i,'Geldiğin yeri yaz')},
